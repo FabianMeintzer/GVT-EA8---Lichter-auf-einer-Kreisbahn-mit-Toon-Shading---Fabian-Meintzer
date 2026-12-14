@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GVT-EA8---Lichter-auf-einer-Kreisbahn---Fabian-Meintzer</title>
+
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+
+<script src="ext/gl-matrix.js"></script>
+<script src="js/vertexDataPlane.js"></script>
+<script src="js/vertexDataSphere.js"></script>
+<script src="js/vertexDataTorus.js"></script>
+<script src="js/app.js"></script>
+
+<script type="x-shader/x-vertex" id="vertexshader">
+  attribute vec3 aPosition;
+  attribute vec3 aNormal;
+
+  uniform mat4 uPMatrix;
+  uniform mat4 uMVMatrix;
+  uniform mat3 uNMatrix;
+
+  varying vec3 vNormal;
+  varying vec4 vPosition;
+
+  void main() {
+    vec4 tPosition = uMVMatrix * vec4(aPosition, 1.0);
+    gl_Position = uPMatrix * tPosition;
+
+    vPosition = tPosition;
+    vNormal = normalize(uNMatrix * aNormal);
+  }
+</script>
+
+<script type="x-shader/x-fragment" id="fragmentshader">
+  precision mediump float;
+
+  uniform bool uToon;
+  uniform bool uKontur;
+
+  varying vec3 vNormal;
+  varying vec4 vPosition;
+
+  // Material.
+  struct PhongMaterial {
+    vec3 ka;
+    vec3 kd;
+    vec3 ks;
+    float ke;
+  };
+  uniform PhongMaterial material;
+
+  // Ambient light.
+  uniform vec3 ambientLight;
+
+  // Pointlights.
+  const int MAX_LIGHT_SOURCES = 8;
+  struct LightSource {
+    bool isOn;
+    vec3 position;
+    vec3 color;
+  };
+  uniform LightSource light[MAX_LIGHT_SOURCES];
+
+  const float TOON_STUFEN = 3.0;
+
+  vec3 phong(vec3 p, vec3 n, vec3 v, LightSource l) {
+    vec3 L = l.color;
+
+    vec3 s = normalize(l.position - p);
+    vec3 r = reflect(-s, n);
+
+    float sn = max(dot(s, n), 0.0);
+    float rv = max(dot(r, v), 0.0);
+    float glanz = pow(rv, material.ke);
+
+    // Toon: diffuser Anteil in feste Stufen, Glanzlicht nur an oder aus
+    if (uToon) {
+      sn = ceil(sn * TOON_STUFEN) / TOON_STUFEN;
+      glanz = step(0.5, glanz);
+    }
+
+    vec3 diffuse = material.kd * L * sn;
+    vec3 specular = material.ks * L * glanz;
+
+    return diffuse + specular;
+  }
+
+  vec3 phong(vec3 p, vec3 n, vec3 v) {
+    vec3 result = material.ka * ambientLight;
+
+    for (int j = 0; j < MAX_LIGHT_SOURCES; j++) {
+      if (light[j].isOn) {
+        result += phong(p, n, v, light[j]);
+      }
+    }
+    return result;
+  }
+
+  void main() {
+    vec3 v = normalize(-vPosition.xyz);
+    vec3 n = normalize(vNormal);
+
+    vec3 color = phong(vPosition.xyz, n, v);
+
+    // Kontur an den Rändern, wo die Normale fast quer zur Blickrichtung steht
+    if (uToon && uKontur && dot(n, v) < 0.3) {
+      color = vec3(0.0);
+    }
+
+    gl_FragColor = vec4(color, 1.0);
+  }
+</script>
+</head>
+<body onload="app.start()">
+
+<h1>Graphical Visualisation Technologies - EA8: <br> Lichter auf einer Kreisbahn mit Toon Shading</h1>
+
+<div class="bereich">
+  <div class="flex">
+
+    <div class="szene">
+      <canvas id="canvas" width="600" height="600"></canvas>
+
+      <div id="webgl-error" class="notice" hidden></div>
+
+      <div class="gruppe" style="margin-top:12px; white-space:nowrap;">
+        <span class="label">Licht:</span>
+        <button class="knopf" onclick="app.lichterBewegen()">Lichter bewegen (L)</button>
+        <button id="btnToon" class="knopf" onclick="app.toggleToon()">Toon-Shading an (T)</button>
+      </div>
+
+      <div class="gruppe" style="white-space:nowrap;">
+        <span class="label">Kamera:</span>
+        <button class="knopf" onclick="app.drehen(-1)">&#8592; drehen</button>
+        <button class="knopf" onclick="app.drehen(1)">drehen &#8594;</button>
+        <button class="knopf" onclick="app.hoehe(1)">Höhe +</button>
+        <button class="knopf" onclick="app.hoehe(-1)">Höhe -</button>
+        <button class="knopf" onclick="app.resetView()">zurücksetzen</button>
+      </div>
+
+      <table class="tasten">
+        <tr><td><b>L</b></td><td>beide Lichter einen Schritt auf der Kreisbahn weiter bewegen</td></tr>
+        <tr><td><b>T</b></td><td>Toon-Shading an / aus</td></tr>
+        <tr><td><b>&#8592;</b> / <b>&#8594;</b></td><td>Kamera um die Szene drehen</td></tr>
+        <tr><td><b>&#8593;</b> / <b>&#8595;</b></td><td>Kamera höher / tiefer</td></tr>
+        <tr><td><b>R</b></td><td>Kamera zurücksetzen</td></tr>
+      </table>
+    </div>
+
+    <div id="info">
+      <h3>Lichter auf einer Kreisbahn</h3>
+
+      <p>Grundlage ist die Übung BEL-03.
+      Mit <b>L</b> bewegen sich beide Lichter gleichzeitig ein Stück auf einem Kreis um die Modelle,
+      die kleinen gelben Kugeln zeigen, wo sie gerade sind. Die Positionen liegen in Weltkoordinaten,
+      deshalb bleiben die Lichter beim Drehen der Kamera an ihrem Platz.</p>
+
+      <h3>Toon-Shading</h3>
+
+      <p>Die Beleuchtung habe ich dafür in den Fragment-Shader verschoben (Phong-Shading). Mit <b>T</b>
+      wird der diffuse Anteil in drei Helligkeitsstufen eingeteilt und das Glanzlicht ist nur noch
+      an oder aus. Die Farben bleiben so erhalten, nur die Übergänge werden hart. Dazu kommt
+      eine schwarze Kontur an den Rändern der Modelle.</p>
+
+      <p class="formel">stufe = ceil(n&middot;s &middot; 3) / 3<br>
+      glanz = step(0.5, (r&middot;v)^ke)<br>
+      Kontur, wenn n&middot;v &lt; 0.3</p>
+
+      <p id="werte" class="formel"></p>
+    </div>
+
+  </div>
+</div>
+
+<footer>
+    <p>Erstellt von Fabian Meintzer in Brandenburg an der Havel</p>
+</footer>
+
+</body>
+</html>
